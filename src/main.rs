@@ -3,7 +3,10 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 fn env_or<T: std::str::FromStr>(name: &str, default: T) -> T {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 #[tokio::main]
@@ -30,12 +33,17 @@ async fn main() {
     });
 
     let app = easy_call::api::router().with_state(state);
-    let listener = tokio::net::TcpListener::bind(bind).await.expect("bind failed");
-    eprintln!("easy-call listening on {bind}");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+    let listener = tokio::net::TcpListener::bind(bind)
         .await
-        .expect("server error");
+        .expect("bind failed");
+    eprintln!("easy-call listening on {bind}");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await
+    .expect("server error");
 }

@@ -83,7 +83,9 @@ pub fn clean_title(input: Option<&str>) -> Result<Option<String>, RoomError> {
 pub fn check_start(starts_at: Option<u64>, now: u64) -> Result<Option<u64>, RoomError> {
     match starts_at {
         None => Ok(None),
-        Some(t) if t + PAST_GRACE_SECS < now => Err(RoomError::Invalid("start time is in the past")),
+        Some(t) if t + PAST_GRACE_SECS < now => {
+            Err(RoomError::Invalid("start time is in the past"))
+        }
         Some(t) if t > now + MAX_SCHEDULE_AHEAD_SECS => {
             Err(RoomError::Invalid("start time is too far ahead"))
         }
@@ -144,7 +146,10 @@ impl RoomStore {
     }
 
     pub fn with_limit(max_rooms: usize) -> Self {
-        Self { rooms: HashMap::new(), max_rooms }
+        Self {
+            rooms: HashMap::new(),
+            max_rooms,
+        }
     }
 
     /// Create a room with a fresh unique id.
@@ -254,7 +259,10 @@ mod tests {
     }
 
     fn at(starts_at: u64) -> RoomRequest<'static> {
-        RoomRequest { title: None, starts_at: Some(starts_at) }
+        RoomRequest {
+            title: None,
+            starts_at: Some(starts_at),
+        }
     }
 
     // ---- ids and keys ----
@@ -306,7 +314,10 @@ mod tests {
 
     #[test]
     fn title_is_trimmed_and_cleaned() {
-        assert_eq!(clean_title(Some("  Team sync \n")).unwrap().as_deref(), Some("Team sync"));
+        assert_eq!(
+            clean_title(Some("  Team sync \n")).unwrap().as_deref(),
+            Some("Team sync")
+        );
         assert_eq!(clean_title(Some("a\u{0}b")).unwrap().as_deref(), Some("ab"));
     }
 
@@ -321,7 +332,10 @@ mod tests {
         let ok = "é".repeat(MAX_TITLE_CHARS);
         assert!(clean_title(Some(&ok)).is_ok());
         let long = "a".repeat(MAX_TITLE_CHARS + 1);
-        assert_eq!(clean_title(Some(&long)), Err(RoomError::Invalid("title too long")));
+        assert_eq!(
+            clean_title(Some(&long)),
+            Err(RoomError::Invalid("title too long"))
+        );
     }
 
     #[test]
@@ -391,7 +405,10 @@ mod tests {
     #[test]
     fn create_stores_clean_title() {
         let mut s = RoomStore::new();
-        let req = RoomRequest { title: Some("  Standup "), starts_at: None };
+        let req = RoomRequest {
+            title: Some("  Standup "),
+            starts_at: None,
+        };
         let room = s.create(&mut rng(), req, NOW).unwrap();
         assert_eq!(room.title.as_deref(), Some("Standup"));
     }
@@ -437,7 +454,10 @@ mod tests {
         let mut s = RoomStore::new();
         let room = s.create(&mut rng(), plain(), NOW).unwrap();
         let start = NOW + 7200;
-        let req = RoomRequest { title: Some("Moved"), starts_at: Some(start) };
+        let req = RoomRequest {
+            title: Some("Moved"),
+            starts_at: Some(start),
+        };
         let updated = s.reschedule(&room.id, &room.host_key, req, NOW).unwrap();
         assert_eq!(updated.starts_at, Some(start));
         assert_eq!(updated.title.as_deref(), Some("Moved"));
