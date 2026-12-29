@@ -1,0 +1,9 @@
+target
+.git
+.github
+docs
+scripts
+web/test
+deploy/easy-call
+deploy/easy-call.*
+.env
