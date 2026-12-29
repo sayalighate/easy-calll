@@ -22,7 +22,7 @@ foreach ($run in $runs) {
     foreach ($job in $jobs) {
         $state = if ($job.conclusion) { $job.conclusion } else { $job.status }
         Write-Output ("{0,-28} {1}" -f $job.name, $state)
-        if ($job.conclusion -ne 'success') {
+        if ($job.conclusion -notin @('success', 'skipped')) {
             $failed = $true
             $failedSteps = $job.steps | Where-Object { $_.conclusion -eq 'failure' } | ForEach-Object name
             if ($failedSteps) { Write-Output "  failed step: $($failedSteps -join ', ')" }
