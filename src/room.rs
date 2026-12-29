@@ -108,7 +108,7 @@ pub struct Room {
 impl Room {
     /// Whether guests may join at `now`. Unscheduled rooms are always open.
     pub fn is_open(&self, now: u64) -> bool {
-        self.starts_at.map_or(true, |s| now + EARLY_JOIN_SECS >= s)
+        self.starts_at.is_none_or(|s| now + EARLY_JOIN_SECS >= s)
     }
 }
 
