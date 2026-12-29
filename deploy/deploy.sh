@@ -22,7 +22,12 @@ chmod 755 deploy/easy-call.tmp
 mv deploy/easy-call.tmp deploy/easy-call
 
 PROFILE=""
-[ "${1:-}" = "--turn" ] && PROFILE="--profile turn"
+if [ "${1:-}" = "--turn" ]; then
+  for var in TURN_SECRET TURN_EXTERNAL_IP TURN_URLS; do
+    grep -Eq "^$var=.+" .env || { echo "Set $var in .env to use --turn"; exit 1; }
+  done
+  PROFILE="--profile turn"
+fi
 
 # shellcheck disable=SC2086
 docker compose -f docker-compose.yml -f deploy/prebuilt.yml $PROFILE up -d --build --remove-orphans

@@ -44,9 +44,9 @@ services:
       - --min-port=${TURN_MIN_PORT:-49160}
       - --max-port=${TURN_MAX_PORT:-49200}
       - --use-auth-secret
-      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
+      - --static-auth-secret=${TURN_SECRET:-}
       - --realm=${TURN_REALM:-easy-call}
-      - --external-ip=${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP in .env}
+      - --external-ip=${TURN_EXTERNAL_IP:-}
       - --fingerprint
       - --no-cli
       - --no-tls
