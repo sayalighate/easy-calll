@@ -13,7 +13,11 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(max: u32, window_secs: u64) -> Self {
-        Self { max, window_secs, hits: HashMap::new() }
+        Self {
+            max,
+            window_secs,
+            hits: HashMap::new(),
+        }
     }
 
     /// Record a hit for `key`. Returns `false` if the key is over its limit.

@@ -41,7 +41,10 @@ pub struct RoomBody {
 
 impl RoomBody {
     fn as_request(&self) -> RoomRequest<'_> {
-        RoomRequest { title: self.title.as_deref(), starts_at: self.starts_at }
+        RoomRequest {
+            title: self.title.as_deref(),
+            starts_at: self.starts_at,
+        }
     }
 }
 
@@ -107,7 +110,8 @@ fn parse_body(body: Result<Bytes, BytesRejection>) -> ApiResult<RoomBody> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Ok(RoomBody::default());
     }
-    serde_json::from_slice(&bytes).map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid json body"))
+    serde_json::from_slice(&bytes)
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid json body"))
 }
 
 type ApiResult<T> = Result<T, ApiError>;
@@ -140,7 +144,8 @@ pub fn client_key(
             return ip.to_string();
         }
     }
-    conn.map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into())
+    conn.map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".into())
 }
 
 async fn create_room(
@@ -152,14 +157,18 @@ async fn create_room(
     let now = state.now();
     let key = client_key(&headers, conn.as_ref(), state.config.trust_proxy);
     if !state.create_limiter.lock().unwrap().check(&key, now) {
-        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many rooms created"));
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many rooms created",
+        ));
     }
     let body = parse_body(body)?;
-    let room = state
-        .rooms
-        .lock()
-        .unwrap()
-        .create(&mut rand::thread_rng(), body.as_request(), now)?;
+    let room =
+        state
+            .rooms
+            .lock()
+            .unwrap()
+            .create(&mut rand::thread_rng(), body.as_request(), now)?;
     let created = CreatedRoom {
         room: PublicRoom::from_room(&room, now),
         host_key: room.host_key,
@@ -251,7 +260,9 @@ mod tests {
                 req = req.header(*k, *v);
             }
             let req = match body {
-                Some(b) => req.header("content-type", "application/json").body(Body::from(b.to_string())),
+                Some(b) => req
+                    .header("content-type", "application/json")
+                    .body(Body::from(b.to_string())),
                 None => req.body(Body::empty()),
             }
             .unwrap();
@@ -281,7 +292,10 @@ mod tests {
         let (status, json) = h.create(None).await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(json["id"].as_str().unwrap().len(), crate::room::ID_LEN);
-        assert_eq!(json["host_key"].as_str().unwrap().len(), crate::room::HOST_KEY_LEN);
+        assert_eq!(
+            json["host_key"].as_str().unwrap().len(),
+            crate::room::HOST_KEY_LEN
+        );
         assert_eq!(json["open"], true);
         assert_eq!(json["server_time"], NOW);
     }
@@ -323,7 +337,10 @@ mod tests {
 
     #[tokio::test]
     async fn create_is_rate_limited() {
-        let h = harness_with(Config { create_limit: 2, ..Config::default() });
+        let h = harness_with(Config {
+            create_limit: 2,
+            ..Config::default()
+        });
         assert_eq!(h.create(None).await.0, StatusCode::CREATED);
         assert_eq!(h.create(None).await.0, StatusCode::CREATED);
         assert_eq!(h.create(None).await.0, StatusCode::TOO_MANY_REQUESTS);
@@ -331,7 +348,10 @@ mod tests {
 
     #[tokio::test]
     async fn create_returns_503_when_full() {
-        let h = harness_with(Config { max_rooms: 1, ..Config::default() });
+        let h = harness_with(Config {
+            max_rooms: 1,
+            ..Config::default()
+        });
         assert_eq!(h.create(None).await.0, StatusCode::CREATED);
         let (status, json) = h.create(None).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -343,7 +363,9 @@ mod tests {
         let h = harness();
         let (_, created) = h.create(None).await;
         let id = created["id"].as_str().unwrap();
-        let (status, json) = h.call(Method::GET, &format!("/api/rooms/{id}"), None, &[]).await;
+        let (status, json) = h
+            .call(Method::GET, &format!("/api/rooms/{id}"), None, &[])
+            .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["id"], id);
         assert!(json.get("host_key").is_none());
@@ -354,14 +376,18 @@ mod tests {
         let h = harness();
         let (_, created) = h.create(None).await;
         let id = created["id"].as_str().unwrap().to_uppercase();
-        let (status, _) = h.call(Method::GET, &format!("/api/rooms/{id}"), None, &[]).await;
+        let (status, _) = h
+            .call(Method::GET, &format!("/api/rooms/{id}"), None, &[])
+            .await;
         assert_eq!(status, StatusCode::OK);
     }
 
     #[tokio::test]
     async fn get_unknown_or_malformed_is_404() {
         let h = harness();
-        let (s1, _) = h.call(Method::GET, "/api/rooms/abcdefghjk", None, &[]).await;
+        let (s1, _) = h
+            .call(Method::GET, "/api/rooms/abcdefghjk", None, &[])
+            .await;
         let (s2, _) = h.call(Method::GET, "/api/rooms/x", None, &[]).await;
         assert_eq!(s1, StatusCode::NOT_FOUND);
         assert_eq!(s2, StatusCode::NOT_FOUND);
@@ -372,8 +398,11 @@ mod tests {
         let h = harness();
         let (_, created) = h.create(None).await;
         let id = created["id"].as_str().unwrap();
-        h.time.store(NOW + crate::room::DEFAULT_TTL_SECS, Ordering::SeqCst);
-        let (status, _) = h.call(Method::GET, &format!("/api/rooms/{id}"), None, &[]).await;
+        h.time
+            .store(NOW + crate::room::DEFAULT_TTL_SECS, Ordering::SeqCst);
+        let (status, _) = h
+            .call(Method::GET, &format!("/api/rooms/{id}"), None, &[])
+            .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -410,7 +439,12 @@ mod tests {
         let uri = format!("/api/rooms/{}", created["id"].as_str().unwrap());
         let (s1, _) = h.call(Method::PATCH, &uri, Some("{}"), &[]).await;
         let (s2, _) = h
-            .call(Method::PATCH, &uri, Some("{}"), &[(HOST_KEY_HEADER, "nope")])
+            .call(
+                Method::PATCH,
+                &uri,
+                Some("{}"),
+                &[(HOST_KEY_HEADER, "nope")],
+            )
             .await;
         assert_eq!(s1, StatusCode::FORBIDDEN);
         assert_eq!(s2, StatusCode::FORBIDDEN);
@@ -422,10 +456,18 @@ mod tests {
         let (_, created) = h.create(None).await;
         let uri = format!("/api/rooms/{}", created["id"].as_str().unwrap());
         let key = created["host_key"].as_str().unwrap();
-        assert_eq!(h.call(Method::DELETE, &uri, None, &[]).await.0, StatusCode::FORBIDDEN);
-        let (status, _) = h.call(Method::DELETE, &uri, None, &[(HOST_KEY_HEADER, key)]).await;
+        assert_eq!(
+            h.call(Method::DELETE, &uri, None, &[]).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, _) = h
+            .call(Method::DELETE, &uri, None, &[(HOST_KEY_HEADER, key)])
+            .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(h.call(Method::GET, &uri, None, &[]).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            h.call(Method::GET, &uri, None, &[]).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[test]
