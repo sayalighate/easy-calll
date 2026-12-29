@@ -49,7 +49,7 @@ impl RoomBody {
 }
 
 /// Room info anyone holding the id may see. Never includes the host key.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PublicRoom {
     pub id: String,
     pub title: Option<String>,
@@ -214,6 +214,7 @@ async fn delete_room(
     let key = host_key(&headers)?;
     let now = state.now();
     state.rooms.lock().unwrap().remove(&id, key, now)?;
+    state.hub.lock().unwrap().close_room(&id, "deleted");
     Ok(StatusCode::NO_CONTENT)
 }
 
