@@ -23,6 +23,11 @@ use tokio::sync::mpsc;
 /// Mesh calls get heavy on phones beyond this many people.
 pub const MAX_PEERS: usize = 6;
 pub const MAX_NAME_CHARS: usize = 32;
+/// Longest chat message, in characters.
+pub const MAX_CHAT_CHARS: usize = 1000;
+/// Chat messages one peer may send per window.
+pub const CHAT_BURST: u32 = 5;
+pub const CHAT_WINDOW_SECS: u64 = 5;
 /// Largest WebSocket message accepted (SDP offers are a few KB).
 pub const MAX_WS_MESSAGE: usize = 64 * 1024;
 /// Messages queued per peer before new ones are dropped.
@@ -46,6 +51,9 @@ pub enum ClientMsg {
     Media {
         audio: bool,
         video: bool,
+    },
+    Chat {
+        text: String,
     },
     Leave,
 }
@@ -81,6 +89,12 @@ pub enum ServerMsg {
         audio: bool,
         video: bool,
     },
+    Chat {
+        from: PeerId,
+        name: String,
+        text: String,
+        ts: u64,
+    },
     Error {
         code: &'static str,
         message: &'static str,
@@ -112,11 +126,34 @@ pub fn clean_name(input: Option<&str>) -> String {
     }
 }
 
+/// Chat text: trimmed, control characters removed except newlines and tabs.
+/// Returns None if empty or too long.
+pub fn clean_chat(input: &str) -> Option<String> {
+    let cleaned: String = input
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect();
+    let trimmed = cleaned.trim();
+    let len = trimmed.chars().count();
+    (1..=MAX_CHAT_CHARS)
+        .contains(&len)
+        .then(|| trimmed.to_string())
+}
+
 pub type PeerTx = mpsc::Sender<ServerMsg>;
 
 struct Member {
     info: PeerInfo,
     tx: PeerTx,
+    /// (window start, messages in window) for chat rate limiting.
+    chat_window: (u64, u32),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChatError {
+    Invalid,
+    RateLimited,
+    NotInRoom,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -161,7 +198,14 @@ impl Hub {
         for m in members.values() {
             let _ = m.tx.try_send(ServerMsg::PeerJoined { peer: info.clone() });
         }
-        members.insert(id, Member { info, tx });
+        members.insert(
+            id,
+            Member {
+                info,
+                tx,
+                chat_window: (0, 0),
+            },
+        );
         Ok((id, existing))
     }
 
@@ -219,6 +263,39 @@ impl Hub {
                 let _ = m.tx.try_send(msg.clone());
             }
         }
+    }
+
+    /// Send a chat message to everyone in the room, sender included, so all
+    /// peers see the same order and server timestamp. Nothing is stored.
+    pub fn chat(
+        &mut self,
+        room_id: &str,
+        from: PeerId,
+        text: &str,
+        now: u64,
+    ) -> Result<(), ChatError> {
+        let members = self.rooms.get_mut(room_id).ok_or(ChatError::NotInRoom)?;
+        let me = members.get_mut(&from).ok_or(ChatError::NotInRoom)?;
+        let text = clean_chat(text).ok_or(ChatError::Invalid)?;
+        let (start, count) = &mut me.chat_window;
+        if now >= *start + CHAT_WINDOW_SECS {
+            *start = now;
+            *count = 0;
+        }
+        if *count >= CHAT_BURST {
+            return Err(ChatError::RateLimited);
+        }
+        *count += 1;
+        let msg = ServerMsg::Chat {
+            from,
+            name: me.info.name.clone(),
+            text,
+            ts: now,
+        };
+        for m in members.values() {
+            let _ = m.tx.try_send(msg.clone());
+        }
+        Ok(())
     }
 
     /// Send a message to every peer in the room, optionally skipping one.
@@ -293,8 +370,22 @@ pub fn handle_text(state: &SharedState, room_id: &str, me: PeerId, text: &str) -
             return true;
         }
     };
+    let now = state.now();
     let mut hub = state.hub.lock().unwrap();
     match msg {
+        ClientMsg::Chat { text } => match hub.chat(room_id, me, &text, now) {
+            Ok(()) | Err(ChatError::NotInRoom) => {}
+            Err(ChatError::Invalid) => hub.send_to(
+                room_id,
+                me,
+                ServerMsg::error("bad_chat", "message is empty or too long"),
+            ),
+            Err(ChatError::RateLimited) => hub.send_to(
+                room_id,
+                me,
+                ServerMsg::error("rate_limited", "sending messages too fast"),
+            ),
+        },
         ClientMsg::Signal { to, data } => {
             hub.relay(room_id, me, to, data);
         }
@@ -588,6 +679,63 @@ mod tests {
         let (_, peers) = hub.join("r", "C".into(), tx_c).unwrap();
         let pa = peers.iter().find(|p| p.id == a).unwrap();
         assert!(!pa.audio && pa.video);
+    }
+
+    #[test]
+    fn clean_chat_rules() {
+        assert_eq!(clean_chat("  hi  ").as_deref(), Some("hi"));
+        assert_eq!(clean_chat("a\nb").as_deref(), Some("a\nb"));
+        assert_eq!(clean_chat("a\u{0}b").as_deref(), Some("ab"));
+        assert_eq!(clean_chat("   "), None);
+        assert!(clean_chat(&"\u{e9}".repeat(MAX_CHAT_CHARS)).is_some());
+        assert!(clean_chat(&"a".repeat(MAX_CHAT_CHARS + 1)).is_none());
+    }
+
+    #[test]
+    fn chat_reaches_everyone_in_room_only() {
+        let mut hub = Hub::new();
+        let (tx_a, mut rx_a) = peer();
+        let (tx_b, mut rx_b) = peer();
+        let (tx_c, mut rx_c) = peer();
+        let (a, _) = hub.join("r", "Ana".into(), tx_a).unwrap();
+        hub.join("r", "B".into(), tx_b).unwrap();
+        hub.join("other", "C".into(), tx_c).unwrap();
+        drain(&mut rx_a);
+        hub.chat("r", a, " hello ", 42).unwrap();
+        let expected = ServerMsg::Chat {
+            from: a,
+            name: "Ana".into(),
+            text: "hello".into(),
+            ts: 42,
+        };
+        assert_eq!(drain(&mut rx_a), vec![expected.clone()]);
+        assert_eq!(drain(&mut rx_b), vec![expected]);
+        assert!(drain(&mut rx_c).is_empty());
+    }
+
+    #[test]
+    fn chat_rejects_invalid_and_outsiders() {
+        let mut hub = Hub::new();
+        let (tx_a, _rx_a) = peer();
+        let (a, _) = hub.join("r", "A".into(), tx_a).unwrap();
+        assert_eq!(hub.chat("r", a, "  ", 0), Err(ChatError::Invalid));
+        assert_eq!(hub.chat("r", 999, "x", 0), Err(ChatError::NotInRoom));
+        assert_eq!(hub.chat("nope", a, "x", 0), Err(ChatError::NotInRoom));
+    }
+
+    #[test]
+    fn chat_is_rate_limited_per_peer() {
+        let mut hub = Hub::new();
+        let (tx_a, _rx_a) = peer();
+        let (tx_b, _rx_b) = peer();
+        let (a, _) = hub.join("r", "A".into(), tx_a).unwrap();
+        let (b, _) = hub.join("r", "B".into(), tx_b).unwrap();
+        for _ in 0..CHAT_BURST {
+            hub.chat("r", a, "x", 100).unwrap();
+        }
+        assert_eq!(hub.chat("r", a, "x", 100), Err(ChatError::RateLimited));
+        assert!(hub.chat("r", b, "x", 100).is_ok(), "other peer unaffected");
+        assert!(hub.chat("r", a, "x", 100 + CHAT_WINDOW_SECS).is_ok());
     }
 
     #[test]

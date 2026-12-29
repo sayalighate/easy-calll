@@ -195,6 +195,37 @@ async fn media_updates_reach_others() {
 }
 
 #[tokio::test]
+async fn chat_is_delivered_to_room_including_sender() {
+    let s = start().await;
+    let (id, _) = s.room(None);
+    let (other_id, _) = s.room(None);
+    let (mut a, _) = s.join(&id, "A").await;
+    let (mut b, wb) = s.join(&id, "Bea").await;
+    let (mut outsider, _) = s.join(&other_id, "X").await;
+    recv(&mut a).await; // peer_joined
+    send(&mut b, json!({"type":"chat","text":"hi there"})).await;
+    for ws in [&mut a, &mut b] {
+        let m = recv(ws).await;
+        assert_eq!(m["type"], "chat");
+        assert_eq!(m["from"], wb["you"]);
+        assert_eq!(m["name"], "Bea");
+        assert_eq!(m["text"], "hi there");
+        assert_eq!(m["ts"], NOW);
+    }
+    send(&mut outsider, json!({"type":"chat","text":"ping"})).await;
+    assert_eq!(recv(&mut outsider).await["text"], "ping");
+}
+
+#[tokio::test]
+async fn empty_chat_gets_error() {
+    let s = start().await;
+    let (id, _) = s.room(None);
+    let (mut a, _) = s.join(&id, "A").await;
+    send(&mut a, json!({"type":"chat","text":"   "})).await;
+    assert_eq!(recv(&mut a).await["code"], "bad_chat");
+}
+
+#[tokio::test]
 async fn disconnect_notifies_peers() {
     let s = start().await;
     let (id, _) = s.room(None);
