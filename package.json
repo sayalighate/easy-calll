@@ -1,0 +1,10 @@
+{
+  "name": "easy-call-web",
+  "private": true,
+  "type": "module",
+  "description": "Browser client for easy-call. No build step; tests use node:test.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"web/test/*.test.js\""
+  }
+}
