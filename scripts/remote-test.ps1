@@ -1,13 +1,12 @@
 # Sync the working tree to the build server and run checks there.
-# Usage: powershell -File scripts/remote-test.ps1 [cargo args...]   (default: test)
+# Usage: powershell -File scripts/remote-test.ps1 "clippy --all-targets -- -D warnings"   (default: "test")
 # Env: EASYCALL_HOST (default vinay@129.203.159.77), EASYCALL_KEY (default ~/.ssh/easycall_ed25519)
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CargoArgs)
+param([string]$Cargo = 'test')
 
 $ErrorActionPreference = 'Stop'
 $hostName = if ($env:EASYCALL_HOST) { $env:EASYCALL_HOST } else { 'vinay@129.203.159.77' }
 $key = if ($env:EASYCALL_KEY) { $env:EASYCALL_KEY } else { "$env:USERPROFILE\.ssh\easycall_ed25519" }
 $remoteDir = 'easy-call-build'
-if (-not $CargoArgs) { $CargoArgs = @('test') }
 
 $root = Split-Path -Parent $PSScriptRoot
 $archive = Join-Path $env:TEMP 'easy-call-src.tar'
@@ -29,7 +28,7 @@ if ($LASTEXITCODE) { throw 'scp failed' }
 $cmd = "set -e; mkdir -p ~/$remoteDir; cd ~/$remoteDir; " +
        "find . -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +; " +
        "tar -mxf /tmp/easy-call-src.tar; " +
-       "CARGO_BUILD_JOBS=1 nice -n 19 ~/.cargo/bin/cargo $($CargoArgs -join ' ') 2>&1"
+       "CARGO_BUILD_JOBS=1 nice -n 19 ~/.cargo/bin/cargo $Cargo 2>&1"
 # Remote output is merged into stdout; don't let PowerShell treat stderr as fatal.
 $ErrorActionPreference = 'Continue'
 ssh @ssh $hostName $cmd
