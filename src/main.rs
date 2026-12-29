@@ -32,7 +32,7 @@ async fn main() {
         }
     });
 
-    let app = easy_call::api::router().with_state(state);
+    let app = easy_call::app(state);
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .expect("bind failed");

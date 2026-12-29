@@ -2,6 +2,7 @@
 
 use crate::ratelimit::RateLimiter;
 use crate::room::RoomStore;
+use crate::signal::Hub;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,6 +43,7 @@ impl Default for Config {
 pub struct AppState {
     pub rooms: Mutex<RoomStore>,
     pub create_limiter: Mutex<RateLimiter>,
+    pub hub: Mutex<Hub>,
     pub clock: Clock,
     pub config: Config,
 }
@@ -56,6 +58,7 @@ impl AppState {
                 config.create_limit,
                 config.create_window_secs,
             )),
+            hub: Mutex::new(Hub::new()),
             clock,
             config,
         })
