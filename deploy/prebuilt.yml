@@ -1,0 +1,7 @@
+# Compose override: use the CI-built binary instead of compiling.
+#   docker compose -f docker-compose.yml -f deploy/prebuilt.yml up -d --build
+services:
+  easy-call:
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.prebuilt

@@ -5,10 +5,13 @@ edition = "2021"
 
 [dependencies]
 axum = { version = "0.7", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hmac = "0.12"
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 
 [dev-dependencies]

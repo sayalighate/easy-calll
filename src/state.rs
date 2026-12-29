@@ -1,5 +1,6 @@
 //! Shared application state.
 
+use crate::ice::IceConfig;
 use crate::ratelimit::RateLimiter;
 use crate::room::RoomStore;
 use crate::signal::Hub;
@@ -27,6 +28,9 @@ pub struct Config {
     pub create_limit: u32,
     pub create_window_secs: u64,
     pub max_rooms: usize,
+    /// URL prefix the app is served under, e.g. "/call". Empty for the root.
+    pub base_path: String,
+    pub ice: IceConfig,
 }
 
 impl Default for Config {
@@ -36,6 +40,8 @@ impl Default for Config {
             create_limit: 20,
             create_window_secs: 10 * 60,
             max_rooms: crate::room::DEFAULT_MAX_ROOMS,
+            base_path: String::new(),
+            ice: IceConfig::default_stun(),
         }
     }
 }
@@ -45,6 +51,8 @@ pub struct AppState {
     pub create_limiter: Mutex<RateLimiter>,
     pub hub: Mutex<Hub>,
     pub clock: Clock,
+    /// index.html with the base path filled in.
+    pub index_html: String,
     pub config: Config,
 }
 
@@ -59,6 +67,7 @@ impl AppState {
                 config.create_window_secs,
             )),
             hub: Mutex::new(Hub::new()),
+            index_html: crate::web::render_index(&config.base_path),
             clock,
             config,
         })

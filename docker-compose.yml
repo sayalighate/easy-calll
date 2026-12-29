@@ -1,0 +1,63 @@
+# easy-call with an optional TURN relay.
+#
+#   cp .env.example .env      # edit values
+#   docker compose up -d --build                  # app only
+#   docker compose --profile turn up -d --build   # app + coturn
+#
+# The app listens on 127.0.0.1 only; put a TLS reverse proxy (Caddy, nginx)
+# in front of it. Browsers only allow camera and microphone over HTTPS.
+services:
+  easy-call:
+    build: .
+    image: easy-call:local
+    container_name: easy-call
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${EASYCALL_PORT:-8080}:8080"
+    environment:
+      BASE_PATH: ${BASE_PATH:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      CREATE_LIMIT: ${CREATE_LIMIT:-20}
+      MAX_ROOMS: ${MAX_ROOMS:-10000}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+  coturn:
+    image: coturn/coturn:4.6
+    container_name: easy-call-turn
+    profiles: ["turn"]
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=${TURN_MIN_PORT:-49160}
+      - --max-port=${TURN_MAX_PORT:-49200}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
+      - --realm=${TURN_REALM:-easy-call}
+      - --external-ip=${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP in .env}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --no-loopback-peers
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+    mem_limit: 128m
